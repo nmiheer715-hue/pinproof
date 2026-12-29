@@ -2,6 +2,8 @@
 
 AI agents that repair broken Arduino firmware and prove the fix on a simulated board.
 
+**Live site:** https://pinproof-kshe.onrender.com (a free server, so the first load can take about a minute)
+
 Give PinProof a bug report, a spec and a broken sketch. A **Repairer** agent reproduces the bug on a cycle-level ATmega328P simulator, then edits the code. A **Skeptic** agent, which did not write the fix and cannot edit it, tries to break it. Finally a gate that neither agent controls rebuilds the sketch and runs checks the agents were never shown.
 
 The simulator can start the board's clock at any uptime. The first ticket is a bug that takes 49.7 days to appear; PinProof reproduces it in three simulated seconds.
