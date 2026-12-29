@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PinProof: firmware repair you can check</title>
+<meta name="description" content="AI agents that repair Arduino firmware and prove the fix on a simulated board.">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header>
+  <h1>PinProof</h1>
+  <p>Agents repair broken Arduino firmware, then prove it on a simulated board.</p>
+</header>
+<div class="bench">
+  <nav aria-label="Bug tickets"><h2>Bug tickets</h2><ul id="tickets"></ul></nav>
+  <main id="main" tabindex="-1">
+    <section class="ticket">
+      <p id="category"></p>
+      <h2 id="title">Loading tickets</h2>
+      <blockquote id="report"></blockquote>
+      <details><summary>Spec and wiring</summary><p id="spec"></p><p id="wiring"></p></details>
+    </section>
+    <section class="scope" aria-label="Board trace">
+      <div class="scope-head"><div id="tabs" role="group" aria-label="Scenario"></div><span id="probe"></span></div>
+      <div id="screen"></div>
+      <p id="readout" aria-live="polite"></p>
+    </section>
+    <section class="actions">
+      <button id="replay" class="primary" hidden>Replay recorded repair</button>
+      <button id="run" hidden>Run a live repair</button>
+      <label id="codebox" hidden>Access code <input id="code" type="password" autocomplete="off"></label>
+      <p id="message" role="status"></p>
+    </section>
+    <section id="verdict" hidden></section>
+    <section id="logwrap" hidden><h3>What the agents did</h3><ol id="log"></ol></section>
+    <section><h3 id="codehead">Broken sketch</h3><pre id="sketch" tabindex="0"></pre></section>
+  </main>
+</div>
+</body>
+</html>

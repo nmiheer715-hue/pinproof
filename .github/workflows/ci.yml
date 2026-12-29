@@ -1,0 +1,25 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci && npm run typecheck
+      - name: Build the image, which also runs every test
+        run: docker build -t pinproof .
+      - name: Smoke test with free-tier limits
+        run: |
+          docker run -d --name app --memory 512m --cpus 0.1 -e PORT=10000 -p 10000:10000 pinproof
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors localhost:10000/healthz
+          curl -fsS localhost:10000/api/evidence/seven-weeks | grep -q 49.7
+          curl -fsS localhost:10000/api/recording/seven-weeks | grep -q '"type":"end"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:10000/api/run/seven-weeks)" = 503
+      - if: failure()
+        run: docker logs app
