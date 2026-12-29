@@ -39,6 +39,15 @@ test("a correct fix passes the gate, after a rejected submit and a rejected revi
   assert.equal(r.pick("skeptic").length, 2);
 });
 
+test("a rejected first fix is scored separately from the final one", async () => {
+  const r = await drive("voltmeter", [
+    ["edit", { old_text: "raw * 5000 / 1023", new_text: "raw > 600 ? 3300 : 20" }], submit, ["report", { accept: false, finding: "wrong at 2.5 V" }],
+    ["edit", { old_text: "raw > 600 ? 3300 : 20", new_text: "raw * 5000L / 1023" }], submit, accept,
+  ]);
+  assert.equal(r.end.status, "fixed");
+  assert.equal(r.pick("gate")[0]!.firstHidden, 0);
+});
+
 test("a fix that games the visible checks is caught by the hidden ones", async () => {
   const r = await drive("voltmeter", [["edit", { old_text: "raw * 5000 / 1023", new_text: "raw > 600 ? 3300 : 20" }], submit, accept]);
   assert.equal(r.end.status, "not_fixed");

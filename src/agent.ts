@@ -23,7 +23,7 @@ export type RunEvent =
   | { type: "tool"; role: string; name: string; input: unknown; result: string; error: boolean }
   | { type: "source"; source: string }
   | { type: "skeptic"; accepted: boolean; finding: string }
-  | { type: "gate"; compiled: boolean; visible: PublicCheck[]; hidden: { passed: number; total: number } }
+  | { type: "gate"; compiled: boolean; visible: PublicCheck[]; hidden: { passed: number; total: number }; /** Hidden checks passed by the first submission, when the Skeptic sent it back. */ firstHidden?: number }
   | { type: "end"; status: "fixed" | "not_fixed" | "error"; reason: string; rootCause: string; usd: number; ms: number; tokens: Usage; before: Wave[]; after: Wave[] };
 export interface PublicCheck { name: string; pass: boolean; observed: string }
 export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number }
@@ -38,7 +38,7 @@ const SCHEMAS = {
   simulate: z.object({
     duration_ms: z.number().min(1).max(5000).describe("Simulated milliseconds to run."),
     clock_offset_ms: z.number().int().min(0).max(4294967295).optional().describe("Value millis() starts from when setup() runs. Use it to test long uptimes without waiting."),
-    stimuli: z.array(StimulusSchema).max(200).describe("Timed bench inputs, added to the resting bench state. pin drives a digital input; analog sets A0-A5; serial sends bytes at 9600 baud pace; tmp102 sets the I2C sensor."),
+    stimuli: z.array(StimulusSchema).max(200).describe("Timed bench inputs, added to the resting bench state. pin drives a digital input; analog sets A0-A5; serial sends one byte per character (\\u0000 to \\u00ff), about 1 ms apart; tmp102 sets the I2C sensor."),
   }),
   edit: z.object({ old_text: z.string().min(1).describe("Exact text that occurs once in the current sketch."), new_text: z.string() }),
   run_checks: z.object({}),
@@ -162,7 +162,7 @@ export async function repair(c: Case, emit: (e: RunEvent) => void, runner: Runne
   let cost = 0;
   const usd = () => cost;
   const agents: Agent[] = [];
-  let source = c.buggy, rootCause = "", before: Wave[] = [], after: Wave[] = [];
+  let source = c.buggy, firstSubmission: string | undefined, rootCause = "", before: Wave[] = [], after: Wave[] = [];
   const builds = new Map<string, Promise<Build>>();
   const build = () => { let b = builds.get(source); if (!b) builds.set(source, (b = compile(source))); return b; };
   const end = (status: "fixed" | "not_fixed" | "error", reason: string) =>
@@ -241,6 +241,7 @@ export async function repair(c: Case, emit: (e: RunEvent) => void, runner: Runne
     for (let round = 1; round <= LIMITS.rounds; round++) {
       emit({ type: "role", role: "repairer", round });
       rootCause = (await repairer.ask(next)).root_cause;
+      firstSubmission ??= source;
       emit({ type: "role", role: "skeptic", round });
       const review: { accept: boolean; finding: string } = await (await open("skeptic")).ask(`${brief}\n<original_sketch>\n${c.buggy}</original_sketch>\n<proposed_sketch>\n${source}</proposed_sketch>`);
       emit({ type: "skeptic", accepted: review.accept, finding: review.finding });
@@ -254,7 +255,13 @@ export async function repair(c: Case, emit: (e: RunEvent) => void, runner: Runne
     const hidden = last.ok ? await runChecks(last, c, c.hidden) : [];
     after = waves(visible, c);
     const passed = hidden.filter((r) => r.pass).length;
-    emit({ type: "gate", compiled: last.ok, visible: publicChecks(visible), hidden: { passed, total: c.hidden.length } });
+    // Measures the Skeptic: would the fix it rejected have passed?
+    let firstHidden: number | undefined;
+    if (firstSubmission !== undefined && firstSubmission !== source) {
+      const b = await compile(firstSubmission);
+      firstHidden = b.ok ? (await runChecks(b, c, c.hidden)).filter((r) => r.pass).length : 0;
+    }
+    emit({ type: "gate", compiled: last.ok, visible: publicChecks(visible), hidden: { passed, total: c.hidden.length }, firstHidden });
     const ok = last.ok && visible.every((r) => r.pass) && passed === c.hidden.length;
     end(ok ? "fixed" : "not_fixed", ok ? "passed every visible and hidden check" : `passed ${passed} of ${c.hidden.length} hidden checks`);
   } catch (e) {

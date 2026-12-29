@@ -13,7 +13,7 @@ const { values } = parseArgs({ options: { trials: { type: "string", default: "1"
 const RUNS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../runs");
 const only = values.only?.split(",");
 const jobs = Array.from({ length: Number(values.trials) }, (_, trial) => cases.filter((c) => !only || only.includes(c.id)).map((c) => ({ c, trial }))).flat();
-type Row = { at: string; model: string; via: string; id: string; trial: number; status: string; hidden: string; rounds: number; usd: number; seconds: number; reason: string };
+type Row = { at: string; model: string; via: string; id: string; trial: number; status: string; hidden: string; firstHidden: string; rounds: number; usd: number; seconds: number; reason: string };
 const rows: Row[] = [];
 const runner = values["claude-code"] ? claudeCodeAgent : apiRunner();
 let spent = 0, skipped = 0;
@@ -27,7 +27,7 @@ async function lane() {
     const end = events.at(-1) as Extract<RunEvent, { type: "end" }>;
     const gate = events.find((e) => e.type === "gate");
     spent += end.usd;
-    rows.push({ at: new Date().toISOString(), model: MODEL, via: values["claude-code"] ? "claude-code" : "api", id: c.id, trial, status: end.status, hidden: gate ? `${gate.hidden.passed}/${gate.hidden.total}` : "-", rounds: events.filter((e) => e.type === "skeptic").length, usd: +end.usd.toFixed(4), seconds: Math.round(end.ms / 1000), reason: end.reason });
+    rows.push({ at: new Date().toISOString(), model: MODEL, via: values["claude-code"] ? "claude-code" : "api", id: c.id, trial, status: end.status, hidden: gate ? `${gate.hidden.passed}/${gate.hidden.total}` : "-", firstHidden: gate ? `${gate.firstHidden ?? gate.hidden.passed}/${gate.hidden.total}` : "-", rounds: events.filter((e) => e.type === "skeptic").length, usd: +end.usd.toFixed(4), seconds: Math.round(end.ms / 1000), reason: end.reason });
     console.log(rows.at(-1));
     if (end.status === "error") { skipped += jobs.length; jobs.length = 0; } // an outage or usage limit would fail the rest too
     // The page shows the first completed run of each ticket, whatever its outcome. Later runs never replace it.

@@ -119,7 +119,7 @@ export async function simulate(build: Build, scenario: Scenario): Promise<Trace>
     else {
       serialFree = Math.max(serialFree, s.at_ms);
       for (const ch of s.text) { // paced like a 9600 baud line
-        at(serialFree, () => usart.writeByte(ch.charCodeAt(0), true));
+        at(serialFree, () => usart.writeByte(ch.charCodeAt(0) & 0xff, true));
         serialFree += 1.05;
       }
     }

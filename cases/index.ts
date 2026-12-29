@@ -1,9 +1,10 @@
+import { hardCases } from "./hard.ts";
 import { all, changes, firstLine, levelIs, press, says, toggles, verdict, type Case } from "../src/checks.ts";
 
 const DAYS = 86_400_000;
 const WRAP = 2 ** 32;
 
-export const cases: Case[] = [
+const basic: Case[] = [
   {
     id: "seven-weeks",
     title: "Freezes after seven weeks",
@@ -643,6 +644,8 @@ void loop() {
     ],
   },
 ];
+
+export const cases: Case[] = [...basic, ...hardCases];
 
 function volts(v: number) {
   return {
