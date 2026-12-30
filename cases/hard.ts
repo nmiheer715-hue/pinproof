@@ -12,7 +12,7 @@ const lines = (t: Trace, want: string[]): Verdict => {
 
 // ---------- stepper ----------
 /** Checks every step pulse against the motion rules in the spec, then the final position and messages. */
-function motion(t: Trace, final: number, messages: string[], quietBy: number): Verdict {
+export function motion(t: Trace, final: number, messages: string[], quietBy: number): Verdict {
   const TOL = 0.04, steps = t.edges(8).filter((e) => e.level === 1).map((e) => ({ ms: e.ms, dir: t.level(9, e.ms) ? 1 : -1 }));
   let pos = 0;
   for (const s of steps) pos += s.dir;

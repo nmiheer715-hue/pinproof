@@ -1,6 +1,6 @@
 {
-  "fixed": 10,
-  "finished": 10,
+  "fixed": 13,
+  "finished": 13,
   "errors": 3,
   "rows": [
     {
@@ -174,6 +174,48 @@
       "usd": null,
       "seconds": null,
       "reason": "interrupted: the computer went to sleep 66 seconds in; log lost when the benchmark crashed"
+    },
+    {
+      "at": "2026-12-30T02:54:05.864Z",
+      "model": "claude-opus-5-6",
+      "via": "claude-code",
+      "id": "missed-messages",
+      "trial": 0,
+      "status": "fixed",
+      "hidden": "7/7",
+      "firstHidden": "7/7",
+      "rounds": 1,
+      "usd": 0.358,
+      "seconds": 120,
+      "reason": "passed every visible and hidden check"
+    },
+    {
+      "at": "2026-12-30T02:54:31.658Z",
+      "model": "claude-opus-5-6",
+      "via": "claude-code",
+      "id": "short-watered",
+      "trial": 0,
+      "status": "fixed",
+      "hidden": "6/6",
+      "firstHidden": "6/6",
+      "rounds": 1,
+      "usd": 0.4108,
+      "seconds": 146,
+      "reason": "passed every visible and hidden check"
+    },
+    {
+      "at": "2026-12-30T02:54:50.167Z",
+      "model": "claude-opus-5-6",
+      "via": "claude-code",
+      "id": "lost-position",
+      "trial": 0,
+      "status": "fixed",
+      "hidden": "5/5",
+      "firstHidden": "5/5",
+      "rounds": 1,
+      "usd": 0.4385,
+      "seconds": 164,
+      "reason": "passed every visible and hidden check"
     }
   ]
 }

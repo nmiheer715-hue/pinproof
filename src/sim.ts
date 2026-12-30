@@ -64,6 +64,27 @@ function tmp102Bytes(celsius: number): [number, number] {
   return [raw >> 8, raw & 0xff];
 }
 
+/**
+ * avr8js 0.21 forgets a received byte if the firmware writes UCSR0A or UCSR0B before reading it, which the Arduino
+ * core does whenever it prints. On the real chip the receive flag is read-only, so the byte survives. This restores it.
+ */
+function keepUnreadBytes(cpu: CPU, usart: AVRUSART): (byte: number) => void {
+  const { UCSRA, UCSRB, UDR } = usart0Config;
+  const flag = { address: usart0Config.rxCompleteInterrupt, flagRegister: UCSRA, flagMask: 0x80, enableRegister: UCSRB, enableMask: 0x80, constant: true };
+  let unread = false;
+  const read = cpu.readHooks[UDR]!;
+  cpu.readHooks[UDR] = (addr) => { unread = false; return read(addr); };
+  for (const reg of [UCSRA, UCSRB]) {
+    const write = cpu.writeHooks[reg]!;
+    cpu.writeHooks[reg] = (value, old, addr, mask) => {
+      const handled = write(value, old, addr, mask);
+      if (unread && usart.rxEnable) cpu.setInterruptFlag(flag);
+      return handled;
+    };
+  }
+  return (byte) => { if (usart.rxEnable) { unread = true; usart.writeByte(byte, true); } };
+}
+
 export async function simulate(build: Build, scenario: Scenario): Promise<Trace> {
   if (!build.hex || !build.symbols) throw new Error("build has no firmware image");
   const program = new Uint16Array(0x4000);
@@ -78,6 +99,7 @@ export async function simulate(build: Build, scenario: Scenario): Promise<Trace>
   const usart = new AVRUSART(cpu, usart0Config, HZ);
   const adc = new AVRADC(cpu, adcConfig);
   const twi = new AVRTWI(cpu, twiConfig, HZ);
+  const receive = keepUnreadBytes(cpu, usart);
   const trace = new Trace(scenario.duration_ms);
   const now = () => cpu.cycles / CYCLES_PER_MS;
 
@@ -119,7 +141,7 @@ export async function simulate(build: Build, scenario: Scenario): Promise<Trace>
     else {
       serialFree = Math.max(serialFree, s.at_ms);
       for (const ch of s.text) { // paced like a 9600 baud line
-        at(serialFree, () => usart.writeByte(ch.charCodeAt(0) & 0xff, true));
+        at(serialFree, () => receive(ch.charCodeAt(0) & 0xff));
         serialFree += 1.05;
       }
     }

@@ -57,7 +57,7 @@ Live repairs on the web page need Claude API access:
 ```
 ant auth login    # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 PINPROOF_LIVE=1 npm start
-npm run bench     # runs all ten tickets, stops starting new ones after $5
+npm run bench     # runs every ticket, stops starting new ones after $5
 ```
 
 | Variable | Purpose |
@@ -74,7 +74,7 @@ The Dockerfile downloads the pinned compiler and Arduino core, runs all the test
 
 ## Results
 
-Claude Opus 5.6, run through Claude Code on 30 December 2026, one run per ticket: **10 of 10 fixed**, each on the first round. Repairs took 43 to 86 seconds and $1.42 in total at API list prices.
+Claude Opus 5.6, run through Claude Code on 30 December 2026, one completed run per ticket: **13 of 13 fixed**, each on the first round. Repairs took 43 to 164 seconds and $2.63 in total at API list prices.
 
 | Ticket | Result | Hidden checks | Seconds |
 |---|---|---|---|
@@ -88,12 +88,21 @@ Claude Opus 5.6, run through Claude Code on 30 December 2026, one run per ticket
 | `wrong-pitch` | fixed | 2/2 | 43 |
 | `chattering-relay` | fixed | 3/3 | 66 |
 | `long-command` | fixed | 3/3 | 65 |
+| `missed-messages` | fixed | 7/7 | 120 |
+| `short-watered` | fixed | 6/6 | 146 |
+| `lost-position` | fixed | 5/5 | 164 |
+
+The last three are the hard ones: longer sketches, rules that interact, and faults the bug report does not mention. They were committed before any agent ran on them. We also compared those three fixes with the reference fixes on 115 random scenarios (`node src/fuzz.ts`) and found no differences.
 
 How to read this:
 
-- These are small sketches with well-known kinds of bug, and each was run once. A perfect score here says the set is too easy to show where the system fails.
-- The Skeptic accepted every first fix, so these runs do not show that it improves results. The tests show that a rejection is handled correctly.
-- Every run is kept in `runs/summary.json`, and the page replays the first completed run of each ticket.
+- We have not found a ticket the agents fail, so these results do not show where the limit is. Each ticket was completed once, and all are single-file sketches.
+- The Skeptic accepted every first fix, so these runs do not show that it improves results. It did notice an odd trace on `missed-messages`, blamed its own input, and accepted. Following that up led us to the simulator bug below. The fix it accepted was correct.
+- Three earlier runs of the hard tickets were cut off when the laptop went to sleep 66 seconds in. They are listed as errors in `runs/summary.json`, and the unchanged tickets were run again.
+
+### A simulator bug we found
+
+avr8js 0.21.2 forgets a received serial byte if the firmware writes a UART control register before reading it, which the Arduino core does whenever it prints. In our test, 2 of 500 bytes vanished. On a real ATmega328P the receive flag is read-only, so the byte survives. `src/sim.ts` corrects this. The recorded runs were made before the correction, so `test/recordings.test.ts` rebuilds every recorded fix and runs all its checks again on the corrected board. All 13 pass.
 
 ## What the tests prove
 
@@ -101,7 +110,7 @@ How to read this:
 
 ## Limits
 
-- One board (Arduino Uno), with ten small sketches written for this project. Results will not carry over directly to large codebases.
+- One board (Arduino Uno), with 13 single-file sketches written for this project. Results will not carry over directly to large codebases.
 - Simulation does not cover electrical faults, real sensor noise or other chips.
 - Hidden checks sample the spec. Passing them is strong evidence, not a formal proof.
 
