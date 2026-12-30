@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, test } from "node:test";
+import { stepperJustAhead } from "../cases/hard.ts";
 import { cases } from "../cases/index.ts";
 import type { RunEvent } from "../src/agent.ts";
 import { runChecks } from "../src/checks.ts";
@@ -18,7 +19,7 @@ describe("recordings", { concurrency: 5 }, () => {
     void test(c.id, async () => {
       const b = await compile(events.findLast((e) => e.type === "source")!.source);
       assert.ok(b.ok, b.log);
-      assert.deepEqual((await runChecks(b, c, [...c.visible, ...c.hidden])).filter((r) => !r.pass).map((r) => `${r.name}: ${r.observed}`), []);
+      assert.deepEqual((await runChecks(b, c, [...c.visible, ...c.hidden, ...(c.id === "lost-position" ? [stepperJustAhead] : [])])).filter((r) => !r.pass).map((r) => `${r.name}: ${r.observed}`), []);
     });
   }
   void test("bytes received while the board is printing are not lost", async () => {

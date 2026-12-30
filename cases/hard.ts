@@ -41,6 +41,9 @@ export function motion(t: Trace, final: number, messages: string[], quietBy: num
 const move = (name: string, duration_ms: number, stimuli: Stimulus[], final: number, messages: string[], quietBy: number): Check =>
   ({ name, scenario: { duration_ms, stimuli }, judge: (t) => motion(t, final, messages, quietBy) });
 
+/** Not one of the ticket's hidden checks, which turned out to miss this case. Used to prove a planted fix wrong. */
+export const stepperJustAhead = move("New target just ahead at full speed", 1100, [say(100, "G600\n"), say(400, "G280\n")], 280, ["AT 280"], 1000);
+
 const stepper: Case = {
   id: "lost-position",
   title: "Carriage loses its place",
@@ -234,7 +237,7 @@ void loop() {
     move("New target behind, mid-move", 1500, [say(100, "G600\n"), say(400, "G50\n")], 50, ["AT 50"], 1200),
   ],
   hidden: [
-    move("New target just ahead at full speed", 1200, [say(100, "G600\n"), say(400, "G245\n")], 245, ["AT 245"], 1000),
+    move("New target just behind at full speed", 1200, [say(100, "G600\n"), say(400, "G245\n")], 245, ["AT 245"], 1000),
     move("New target further on while slowing down", 1200, [say(100, "G200\n"), say(325, "G500\n")], 500, ["AT 500"], 900),
     move("Three targets in quick succession", 1800, [say(100, "G300\n"), say(250, "G-100\n"), say(290, "G120\n")], 120, ["AT 120"], 1300),
     move("Tiny moves and a repeat", 700, [say(100, "G1\n"), say(200, "G-1\n"), say(300, "G-1\n"), say(400, "G2\n")], 2, ["AT 1", "AT -1", "AT -1", "AT 2"], 480),
