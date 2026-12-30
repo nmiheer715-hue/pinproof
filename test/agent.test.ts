@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cases } from "../cases/index.ts";
-import { apiRunner, repair, type RunEvent } from "../src/agent.ts";
+import { apiRunner, repair, Stop, type RunEvent } from "../src/agent.ts";
 import { policyError } from "../src/compile.ts";
 
 type Step = [name: string, input: unknown];
@@ -69,4 +69,15 @@ test("the compiler refuses to read files or run assembler", () => {
   for (const s of ['#include "/etc/passwd"', '#include "../../.env"', "#include_next <stdio.h>", "#define X <a>\n#include X", 'void f(){asm(".incbin \\"x\\"");}', "#inc\\\nlude \"/etc/passwd\"", '/* */ #include "/etc/passwd"'])
     assert.ok(policyError(s), s);
   for (const c of cases) assert.equal(policyError(c.reference), null, c.id);
+});
+
+test("a tool call that finishes after a run is stopped publishes nothing", async () => {
+  const c = cases.find((x) => x.id === "voltmeter")!, events: RunEvent[] = [];
+  let late: Promise<unknown> | undefined;
+  await repair(c, (e) => events.push(e), async (spec) => ({
+    async ask() { late = spec.call("run_checks", {}); throw new Stop("stopped"); },
+    async close() {},
+  }));
+  await late;
+  assert.equal(events.at(-1)!.type, "end");
 });

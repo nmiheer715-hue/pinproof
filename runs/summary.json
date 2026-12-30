@@ -1,7 +1,7 @@
 {
   "fixed": 10,
   "finished": 10,
-  "errors": 0,
+  "errors": 3,
   "rows": [
     {
       "at": "2026-12-29T18:53:04.130Z",
@@ -132,6 +132,48 @@
       "usd": 0.1765,
       "seconds": 65,
       "reason": "passed every visible and hidden check"
+    },
+    {
+      "at": "2026-12-29T19:37:11.000Z",
+      "model": "claude-opus-5-6",
+      "via": "claude-code",
+      "trial": 0,
+      "status": "error",
+      "hidden": "-",
+      "firstHidden": "-",
+      "rounds": 0,
+      "id": "short-watered",
+      "usd": 0.2478,
+      "seconds": 1885,
+      "reason": "interrupted: the computer went to sleep 66 seconds in; partial log in runs/interrupted"
+    },
+    {
+      "at": "2026-12-29T19:37:11.000Z",
+      "model": "claude-opus-5-6",
+      "via": "claude-code",
+      "trial": 0,
+      "status": "error",
+      "hidden": "-",
+      "firstHidden": "-",
+      "rounds": 0,
+      "id": "lost-position",
+      "usd": null,
+      "seconds": null,
+      "reason": "interrupted: the computer went to sleep 66 seconds in; log lost when the benchmark crashed"
+    },
+    {
+      "at": "2026-12-29T19:37:11.000Z",
+      "model": "claude-opus-5-6",
+      "via": "claude-code",
+      "trial": 0,
+      "status": "error",
+      "hidden": "-",
+      "firstHidden": "-",
+      "rounds": 0,
+      "id": "missed-messages",
+      "usd": null,
+      "seconds": null,
+      "reason": "interrupted: the computer went to sleep 66 seconds in; log lost when the benchmark crashed"
     }
   ]
 }

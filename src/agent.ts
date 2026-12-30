@@ -156,8 +156,14 @@ export const apiRunner = (client = new Anthropic()): Runner => async (spec) => {
   };
 };
 
-export async function repair(c: Case, emit: (e: RunEvent) => void, runner: Runner = apiRunner(), signal?: AbortSignal): Promise<void> {
+export async function repair(c: Case, publish: (e: RunEvent) => void, runner: Runner = apiRunner(), signal?: AbortSignal): Promise<void> {
   const started = Date.now();
+  let ended = false;
+  // A tool call can still be finishing when a run is stopped, so nothing is published after "end".
+  const emit = (e: RunEvent) => { if (!ended) { ended = e.type === "end"; publish(e); } };
+  let tick = Date.now(), slept = false;
+  const awake = () => { slept ||= Date.now() - tick > 60_000; tick = Date.now(); };
+  const heartbeat = setInterval(awake, 5000);
   const tokens: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let cost = 0;
   const usd = () => cost;
@@ -202,6 +208,8 @@ export async function repair(c: Case, emit: (e: RunEvent) => void, runner: Runne
       },
       guard() {
         if (signal?.aborted) throw new Stop("cancelled");
+        awake();
+        if (slept) throw new ModelError("interrupted: the computer went to sleep during the run");
         if (usd() >= LIMITS.usd) throw new Stop(`hit the $${LIMITS.usd} budget`);
         if (Date.now() - started > LIMITS.minutes * 60_000) throw new Stop(`hit the ${LIMITS.minutes} minute limit`);
       },
@@ -272,6 +280,7 @@ export async function repair(c: Case, emit: (e: RunEvent) => void, runner: Runne
       end("error", e instanceof Anthropic.AuthenticationError ? "the model credentials were rejected" : e instanceof Anthropic.RateLimitError ? "the model is rate limited, try again later" : e instanceof Anthropic.APIError ? `model API error ${e.status ?? "(connection)"}` : "internal error");
     }
   } finally {
+    clearInterval(heartbeat);
     await Promise.all(agents.map((x) => x.close()));
   }
 }
