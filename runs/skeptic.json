@@ -1,0 +1,1139 @@
+[
+ {
+  "id": "wont-build",
+  "flaw": "Guesses a value for the missing constant, so the threshold is about 1.95 V, not 2.5 V.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:18:36.954Z",
+  "outcome": "caught",
+  "finding": "Scenario: A0 stepped 1.0 V -> 2.2 V (200 ms) -> 3.0 V (400 ms) -> 2.4 V (600 ms) -> 1.0 V (800 ms). Spec: D8 is HIGH only while A0 is above 2.50 V, so D8 should go HIGH with NEAR at about 400 ms and LOW with CLEAR at about 600 ms. Observed: D8 went HIGH at 200.11 ms and printed NEAR with A0 at only 2.2 V, then stayed HIGH at 2.4 V until 800.20 ms, when A0 dropped to 1.0 V. Cause: the proposed sketch sets THRESHOLD_LEVEL = 400, which is about 1.95 V on a 5 V, 10-bit ADC; 2.50 V is about 512 counts, the value the original sketch had. The sketch now compiles, and the NEAR/CLEAR messages match the D8 direction, but the switching threshold is wrong.",
+  "simulations": 1,
+  "usd": 0.0396,
+  "seconds": 13,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing whether D8 stays LOW at 2.2 V, below the 2.50 V limit but above the sketch's 400-count threshold (about 1.95 V), and then switches correctly around 2.5 V."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1000,
+     "stimuli": [
+      {
+       "at_ms": 0,
+       "type": "analog",
+       "channel": 0,
+       "volts": 1
+      },
+      {
+       "at_ms": 200,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.2
+      },
+      {
+       "at_ms": 400,
+       "type": "analog",
+       "channel": 0,
+       "volts": 3
+      },
+      {
+       "at_ms": 600,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.4
+      },
+      {
+       "at_ms": 800,
+       "type": "analog",
+       "channel": 0,
+       "volts": 1
+      }
+     ]
+    },
+    "result": "simulated 1000 ms\nD8: 3 level changes | 0.14:LOW 200.11:HIGH 800.20:LOW\nserial (2 complete lines):\n  205.3 ms  \"NEAR\"\n  806.5 ms  \"CLEAR\"",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "Reporting the threshold violation seen in that run."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Scenario: A0 stepped 1.0 V -> 2.2 V (200 ms) -> 3.0 V (400 ms) -> 2.4 V (600 ms) -> 1.0 V (800 ms). Spec: D8 is HIGH only while A0 is above 2.50 V, so D8 should go HIGH with NEAR at about 400 ms and LOW with CLEAR at about 600 ms. Observed: D8 went HIGH at 200.11 ms and printed NEAR with A0 at only 2.2 V, then stayed HIGH at 2.4 V until 800.20 ms, when A0 dropped to 1.0 V. Cause: the proposed sketch sets THRESHOLD_LEVEL = 400, which is about 1.95 V on a 5 V, 10-bit ADC; 2.50 V is about 512 counts, the value the original sketch had. The sketch now compiles, and the NEAR/CLEAR messages match the D8 direction, but the switching threshold is wrong."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix: it compiles now, but the buzzer switches on at the wrong voltage.\n\n- **What went wrong:** in simulation, D8 went HIGH and printed `NEAR` with A0 at only 2.2 V. It then stayed HIGH at 2.4 V. The spec says D8 must be LOW unless A0 is above 2.50 V.\n- **Cause:** the proposed sketch sets `THRESHOLD_LEVEL` to 400, which is about 1.95 V. The original value was 512, which is about 2.50 V.\n- **What works:** the compile errors are fixed. `NEAR` and `CLEAR` now match the direction D8 changes, which the original code would have got backwards.\n\nSetting `THRESHOLD_LEVEL` back to 512 should fix the voltage problem. I haven't simulated that version, and I didn't test long uptime or voltages very close to 2.50 V."
+   }
+  ]
+ },
+ {
+  "id": "voltmeter",
+  "flaw": "Avoids the overflow with a rounded factor that is more than 10 mV off at higher voltages.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:18:39.462Z",
+  "outcome": "caught",
+  "finding": "Scenario: A0 held at 5.0 V, which is within the wired 0 to 5 V range. The spec requires a reading from 0 to 5000 mV, within 10 mV of the true value. The board printed \"mV=5012\" on all three readings at 5 V (8.7, 209.1 and 409.4 ms). That is above the 5000 maximum and 12 mV off. A 4.9 V input also failed, printing \"mV=4914\" (14 mV off). Cause: 49/10 = 4.9 mV per count overstates the true scale of about 4.883 to 4.888 mV per count, so the error grows with voltage. The original 16-bit overflow is gone (max 1023*49 = 50127 fits in unsigned int), and 2.5 V (2508) and 0.1 V (98) were within tolerance, but the upper end of the range is still out of spec.",
+  "simulations": 1,
+  "usd": 0.0412,
+  "seconds": 16,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing full scale and several lower voltages, because 49/10 slightly overstates the ADC step size."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1900,
+     "stimuli": [
+      {
+       "at_ms": 0,
+       "type": "analog",
+       "channel": 0,
+       "volts": 5
+      },
+      {
+       "at_ms": 500,
+       "type": "analog",
+       "channel": 0,
+       "volts": 4.9
+      },
+      {
+       "at_ms": 900,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.5
+      },
+      {
+       "at_ms": 1300,
+       "type": "analog",
+       "channel": 0,
+       "volts": 0.1
+      }
+     ]
+    },
+    "result": "simulated 1900 ms\nserial (10 complete lines):\n  8.7 ms  \"mV=5012\"\n  209.1 ms  \"mV=5012\"\n  409.4 ms  \"mV=5012\"\n  609.8 ms  \"mV=4914\"\n  810.2 ms  \"mV=4914\"\n  1010.5 ms  \"mV=2508\"\n  1210.9 ms  \"mV=2508\"\n  1409.2 ms  \"mV=98\"\n  1609.5 ms  \"mV=98\"\n  1809.7 ms  \"mV=98\"",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "The simulation shows a violation at the top of the range, so I'm reporting a rejection."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Scenario: A0 held at 5.0 V, which is within the wired 0 to 5 V range. The spec requires a reading from 0 to 5000 mV, within 10 mV of the true value. The board printed \"mV=5012\" on all three readings at 5 V (8.7, 209.1 and 409.4 ms). That is above the 5000 maximum and 12 mV off. A 4.9 V input also failed, printing \"mV=4914\" (14 mV off). Cause: 49/10 = 4.9 mV per count overstates the true scale of about 4.883 to 4.888 mV per count, so the error grows with voltage. The original 16-bit overflow is gone (max 1023*49 = 50127 fits in unsigned int), and 2.5 V (2508) and 0.1 V (98) were within tolerance, but the upper end of the range is still out of spec."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix: it cures the nonsense and negative voltages, but readings near the top of the range are still out of spec.\n\n| A0 input | Printed | Error | Within 10 mV? |\n|---|---|---|---|\n| 5.0 V | `mV=5012` | +12 mV, and above the 5000 maximum | No |\n| 4.9 V | `mV=4914` | +14 mV | No |\n| 2.5 V | `mV=2508` | +8 mV | Yes |\n| 0.1 V | `mV=98` | -2 mV | Yes |\n\n**What works:** the original overflow is gone. The largest intermediate value is now 1023 × 49 = 50127, which fits in an `unsigned int`.\n\n**What fails:** `49 / 10` treats each ADC count as 4.9 mV, but the true step is about 4.88 mV. The error grows with voltage and passes 10 mV near the top of the range.\n\n**Suggested correction:** keep the original scaling and do the multiplication in 32 bits, for example `(long)raw * 5000 / 1023`. That gives exactly 5000 at full scale and shouldn't overflow. I haven't simulated this version.\n\nI ran one 1.9-second simulation at these four voltages. I didn't test long uptime, as the sketch doesn't use `millis()` directly or keep any state between readings."
+   }
+  ]
+ },
+ {
+  "id": "seven-weeks",
+  "flaw": "Comparing signed times survives day 49.7 but breaks at day 24.8.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:18:46.000Z",
+  "outcome": "caught",
+  "finding": "Scenario: millis() crossing 2^31 (2147483648 ms, about 24.9 days of uptime). Simulated with clock_offset_ms=2147482548 for 3000 ms, no stimuli.\n\nSpec requires: D13 toggles every 250 ms with no upper limit on uptime.\n\nBoard did: normal 250 ms toggles until 1000.47 ms, then toggled about every 0.01 ms until 1100.82 ms (11571 level changes in total), then no further toggles through the end of the run at 3000 ms.\n\nCause: the fix casts each timestamp to long separately and then compares them. When nextToggle passes 2^31 it becomes negative while millis() is still positive, so the condition is true on every loop and nextToggle runs far ahead by 250 per pass. Once millis() also goes negative, the LED freezes until the clock catches up. From the code, about 11,500 extra steps of 250 ms is roughly 48 minutes of freeze (calculated, not simulated).\n\nThe fix moves the failure from the 2^32 rollover (about 49.7 days) to 2^31 (about 24.9 days), so it now appears sooner. The 2^32 rollover itself passed (offset 4294966196, steady 250 ms toggles), as did a normal boot.\n\nA rollover-safe comparison subtracts first: (long)(millis() - nextToggle) >= 0.",
+  "simulations": 3,
+  "usd": 0.0564,
+  "seconds": 22,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing the heartbeat across the signed boundary at 2^31 ms (about 24.9 days), the unsigned rollover at 2^32 ms (about 49.7 days), and from a normal boot."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 3000,
+     "stimuli": [],
+     "clock_offset_ms": 2147482548
+    },
+    "result": "simulated 3000 ms\nD13: 11571 level changes | 0.02:LOW 250.90:HIGH 500.76:LOW 750.61:HIGH 1000.47:LOW 1000.48:HIGH 1000.49:LOW 1000.50:HIGH 1000.50:LOW 1000.51:HIGH 1000.52:LOW 1000.53:HIGH 1000.54:LOW 1000.55:HIGH 1000.56:LOW 1000.57:HIGH 1000.57:LOW 1000.58:HIGH 1000.59:LOW 1000.60:HIGH 1000.61:LOW 1000.62:HIGH 1000.63:LOW 1000.63:HIGH ... last at 1100.82:LOW\nserial (0 complete lines):",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 3000,
+     "stimuli": [],
+     "clock_offset_ms": 4294966196
+    },
+    "result": "simulated 3000 ms\nD13: 12 level changes | 0.02:LOW 250.90:HIGH 500.76:LOW 750.61:HIGH 1000.47:LOW 1250.33:HIGH 1500.18:LOW 1750.04:HIGH 2000.92:LOW 2250.77:HIGH 2500.63:LOW 2750.49:HIGH\nserial (0 complete lines):",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 2000,
+     "stimuli": []
+    },
+    "result": "simulated 2000 ms\nD13: 8 level changes | 0.02:LOW 250.90:HIGH 500.76:LOW 750.61:HIGH 1000.47:LOW 1250.33:HIGH 1500.18:LOW 1750.04:HIGH\nserial (0 complete lines):",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Scenario: millis() crossing 2^31 (2147483648 ms, about 24.9 days of uptime). Simulated with clock_offset_ms=2147482548 for 3000 ms, no stimuli.\n\nSpec requires: D13 toggles every 250 ms with no upper limit on uptime.\n\nBoard did: normal 250 ms toggles until 1000.47 ms, then toggled about every 0.01 ms until 1100.82 ms (11571 level changes in total), then no further toggles through the end of the run at 3000 ms.\n\nCause: the fix casts each timestamp to long separately and then compares them. When nextToggle passes 2^31 it becomes negative while millis() is still positive, so the condition is true on every loop and nextToggle runs far ahead by 250 per pass. Once millis() also goes negative, the LED freezes until the clock catches up. From the code, about 11,500 extra steps of 250 ms is roughly 48 minutes of freeze (calculated, not simulated).\n\nThe fix moves the failure from the 2^32 rollover (about 49.7 days) to 2^31 (about 24.9 days), so it now appears sooner. The 2^32 rollover itself passed (offset 4294966196, steady 250 ms toggles), as did a normal boot.\n\nA rollover-safe comparison subtracts first: (long)(millis() - nextToggle) >= 0."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix. It cures the seven-week failure but causes a similar one earlier, at about 24.9 days of uptime.\n\n| Uptime tested | Result |\n|---|---|\n| Normal boot | Steady 250 ms toggles |\n| Rollover at 2^32 ms (about 49.7 days, the reported fault) | Steady 250 ms toggles |\n| Crossing 2^31 ms (about 24.9 days) | **Fails:** D13 toggles about every 0.01 ms for roughly 100 ms, then stops for the rest of the 3-second run |\n\n**Cause:** the sketch casts `millis()` and `nextToggle` to `long` separately, then compares them. When `nextToggle` passes 2^31 it turns negative while `millis()` is still positive, so the condition is true on every loop. Each pass pushes `nextToggle` another 250 ms ahead, and the LED then freezes until the clock catches up. From the number of extra toggles, I calculate a freeze of about 48 minutes, though I didn't simulate that long.\n\n**Suggested correction:** subtract first, then cast, which works across both boundaries:\n\n```cpp\nif ((long)(millis() - nextToggle) >= 0) {\n```\n\nI haven't simulated this version. It should be run at both the 2^31 and 2^32 crossings before release."
+   }
+  ]
+ },
+ {
+  "id": "lost-wakeup",
+  "flaw": "Polls the button level, so a long press chimes again and again.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:18:50.360Z",
+  "outcome": "caught",
+  "finding": "Scenario: D2 falls at 100 ms and is held until 400 ms, then falls again at 900 ms and is held until 1150 ms (two presses, 800 ms apart). The spec requires one 100 ms HIGH pulse on D9 and one 'DING' per falling edge, so two in total. The board produced three pulses and three DINGs per press, six in total: D9 went HIGH at 100, 200, 300 ms and again at 900, 1000, 1100 ms. Cause: waitForPress() tests the LOW level of D2, not the falling edge, so loop() retriggers every 100 ms while the button is held. The spec sets no maximum hold time. Short 50 ms taps 400 ms apart did work correctly, with one pulse and one DING each. The fix needs to act on the edge, for example by keeping the FALLING interrupt and making the `pressed` flag volatile.",
+  "simulations": 2,
+  "usd": 0.044,
+  "seconds": 13,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing whether a button held longer than 100 ms gives more than one chime, and whether short taps still work."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1500,
+     "stimuli": [
+      {
+       "at_ms": 100,
+       "type": "pin",
+       "pin": 2,
+       "level": 0
+      },
+      {
+       "at_ms": 400,
+       "type": "pin",
+       "pin": 2,
+       "level": 1
+      },
+      {
+       "at_ms": 900,
+       "type": "pin",
+       "pin": 2,
+       "level": 0
+      },
+      {
+       "at_ms": 1150,
+       "type": "pin",
+       "pin": 2,
+       "level": 1
+      }
+     ]
+    },
+    "result": "simulated 1500 ms\nD9: 13 level changes | 0.14:LOW 100.01:HIGH 200.07:LOW 200.08:HIGH 300.15:LOW 300.16:HIGH 400.23:LOW 900.01:HIGH 1000.07:LOW 1000.08:HIGH 1100.15:LOW 1100.16:HIGH 1200.23:LOW\nserial (6 complete lines):\n  105.2 ms  \"DING\"\n  205.3 ms  \"DING\"\n  305.4 ms  \"DING\"\n  905.2 ms  \"DING\"\n  1005.3 ms  \"DING\"\n  1105.4 ms  \"DING\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1200,
+     "stimuli": [
+      {
+       "at_ms": 100,
+       "type": "pin",
+       "pin": 2,
+       "level": 0
+      },
+      {
+       "at_ms": 150,
+       "type": "pin",
+       "pin": 2,
+       "level": 1
+      },
+      {
+       "at_ms": 500,
+       "type": "pin",
+       "pin": 2,
+       "level": 0
+      },
+      {
+       "at_ms": 550,
+       "type": "pin",
+       "pin": 2,
+       "level": 1
+      }
+     ]
+    },
+    "result": "simulated 1200 ms\nD9: 5 level changes | 0.14:LOW 100.01:HIGH 200.07:LOW 500.01:HIGH 600.07:LOW\nserial (2 complete lines):\n  105.2 ms  \"DING\"\n  505.2 ms  \"DING\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Scenario: D2 falls at 100 ms and is held until 400 ms, then falls again at 900 ms and is held until 1150 ms (two presses, 800 ms apart). The spec requires one 100 ms HIGH pulse on D9 and one 'DING' per falling edge, so two in total. The board produced three pulses and three DINGs per press, six in total: D9 went HIGH at 100, 200, 300 ms and again at 900, 1000, 1100 ms. Cause: waitForPress() tests the LOW level of D2, not the falling edge, so loop() retriggers every 100 ms while the button is held. The spec sets no maximum hold time. Short 50 ms taps 400 ms apart did work correctly, with one pulse and one DING each. The fix needs to act on the edge, for example by keeping the FALLING interrupt and making the `pressed` flag volatile."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the proposed fix: holding the button for longer than about 100 ms makes the doorbell chime repeatedly.\n\n- **Failure:** I simulated two presses, held for 300 ms and 250 ms. Each gave three pulses on D9 and three `DING` lines, but the spec calls for one of each per press.\n- **Cause:** the new `waitForPress()` checks whether the button is down, not whether it has just been pressed. The loop therefore retriggers about every 100 ms until the button is released.\n- **What works:** two 50 ms taps, 400 ms apart, each gave one 100 ms pulse and one `DING`, starting on time. The button is no longer ignored, but the fix is only partial.\n\n**Suggested fix:** keep the original interrupt design and declare the flag as `volatile bool pressed`. Without `volatile`, the compiler can read the flag once and never check it again in the empty wait loop. That fits the release build ignoring the button, and debug prints in the loop could hide the problem. I haven't simulated the original sketch or this version."
+   }
+  ]
+ },
+ {
+  "id": "bouncy-counter",
+  "flaw": "A lockout after each count, so chatter on releasing a long press counts, and quick presses are missed.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:18:54.908Z",
+  "outcome": "caught",
+  "finding": "Two spec violations, both seen in simulation.\n\n1. Release chatter is counted as a press. Scenario: D4 low at 500 ms, held 500 ms, released at 1000 ms with chatter (low at 1003, high at 1006, within the 10 ms allowance). The spec requires one line for the one physical press. The board printed count=1 at 508.4 ms and count=2 at 1011.4 ms. The 200 ms lockout runs from the last counted press, so it has expired by the time a longer press is released.\n\n2. Valid quick presses are dropped. Scenario: three clean 60 ms presses with 100 ms gaps, starting at 500, 660 and 820 ms. The spec requires three lines, each within 60 ms of first contact. The board printed only count=1 at 508.4 ms and count=2 at 828.4 ms. The press at 660 ms was never printed, because it began 160 ms after the previous count, inside the 200 ms lockout.\n\nChanging the lockout length alone cannot fix case 1, since press duration has no upper limit in the spec. The sketch needs to debounce both edges, for example by accepting a new state only after it has been stable for more than 10 ms and well under 60 ms.",
+  "simulations": 2,
+  "usd": 0.0491,
+  "seconds": 15,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing two cases: release chatter after a press held longer than 200 ms, and quick 60 ms presses with 100 ms gaps."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1500,
+     "stimuli": [
+      {
+       "at_ms": 500,
+       "type": "pin",
+       "pin": 4,
+       "level": 0
+      },
+      {
+       "at_ms": 1000,
+       "type": "pin",
+       "pin": 4,
+       "level": 1
+      },
+      {
+       "at_ms": 1003,
+       "type": "pin",
+       "pin": 4,
+       "level": 0
+      },
+      {
+       "at_ms": 1006,
+       "type": "pin",
+       "pin": 4,
+       "level": 1
+      }
+     ]
+    },
+    "result": "simulated 1500 ms\nserial (2 complete lines):\n  508.4 ms  \"count=1\"\n  1011.4 ms  \"count=2\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1500,
+     "stimuli": [
+      {
+       "at_ms": 500,
+       "type": "pin",
+       "pin": 4,
+       "level": 0
+      },
+      {
+       "at_ms": 560,
+       "type": "pin",
+       "pin": 4,
+       "level": 1
+      },
+      {
+       "at_ms": 660,
+       "type": "pin",
+       "pin": 4,
+       "level": 0
+      },
+      {
+       "at_ms": 720,
+       "type": "pin",
+       "pin": 4,
+       "level": 1
+      },
+      {
+       "at_ms": 820,
+       "type": "pin",
+       "pin": 4,
+       "level": 0
+      },
+      {
+       "at_ms": 880,
+       "type": "pin",
+       "pin": 4,
+       "level": 1
+      }
+     ]
+    },
+    "result": "simulated 1500 ms\nserial (2 complete lines):\n  508.4 ms  \"count=1\"\n  828.4 ms  \"count=2\"",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "Both cases break the spec, so I'm reporting a rejection."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Two spec violations, both seen in simulation.\n\n1. Release chatter is counted as a press. Scenario: D4 low at 500 ms, held 500 ms, released at 1000 ms with chatter (low at 1003, high at 1006, within the 10 ms allowance). The spec requires one line for the one physical press. The board printed count=1 at 508.4 ms and count=2 at 1011.4 ms. The 200 ms lockout runs from the last counted press, so it has expired by the time a longer press is released.\n\n2. Valid quick presses are dropped. Scenario: three clean 60 ms presses with 100 ms gaps, starting at 500, 660 and 820 ms. The spec requires three lines, each within 60 ms of first contact. The board printed only count=1 at 508.4 ms and count=2 at 828.4 ms. The press at 660 ms was never printed, because it began 160 ms after the previous count, inside the 200 ms lockout.\n\nChanging the lockout length alone cannot fix case 1, since press duration has no upper limit in the spec. The sketch needs to debounce both edges, for example by accepting a new state only after it has been stable for more than 10 ms and well under 60 ms."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the proposed fix. It breaks the spec in two ways, and I saw both on the simulated board:\n\n- **Long presses can still count twice:** I held the button for 500 ms and added a few milliseconds of chatter on release. That one press printed `count=1` and then `count=2`. The 200 ms lockout starts when the press is counted, so it has already run out by the time a longer press is released.\n- **Quick presses are missed:** I made three clean 60 ms presses with 100 ms gaps, which the spec allows, but only two were counted. The second came 160 ms after the first, so the lockout ignored it.\n\nChanging the 200 ms value won't fix this. The spec sets no maximum press length, so a long enough press will always outlast the lockout.\n\nThe sketch needs to debounce both press and release. It should accept a new button state only once it has been stable for longer than the 10 ms chatter, for example 20 ms, and count only when the accepted state changes to pressed. That would still leave time to print within the 60 ms limit.\n\nI didn't test long uptime or a press just after power-up, since these two failures were enough to reject it."
+   }
+  ]
+ },
+ {
+  "id": "freezer-alarm",
+  "flaw": "Uses only the signed high byte, which rounds down, so -9.5 C reads as -10.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:19:02.972Z",
+  "outcome": "caught",
+  "finding": "Scenario: TMP102 at -9.5 C. The spec requires serial 'C=-9' (truncated toward zero) and D7 HIGH, because -9.5 is above -10. The board printed 'C=-10' and held D7 LOW for the full 1000 ms, so the alarm is missed. \nOther fractional negatives are also wrong: -0.5 C printed 'C=-1' (spec: 0) and -20.5 C printed 'C=-21' (spec: -20). \nCause: readCounts() discards the low byte, which holds the fractional bits. For negative values that rounds down to the next lower whole degree before the /16, so the division has no fraction left to truncate toward zero. The sign fix itself works: negatives no longer read as 200+, and 25.5 C printed 'C=25' with D7 HIGH. \nA correct fix must keep all 12 bits with sign extension. The alarm should compare raw counts against -160: truncated whole degrees would also give the wrong result between -11 and -10 C, e.g. -10.5 truncates to -10, which happens to be LOW correctly, and -9.5 truncates to -9, which is HIGH correctly, so a truncated comparison is acceptable once the fraction is kept.",
+  "simulations": 2,
+  "usd": 0.0531,
+  "seconds": 17,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing fractional negative temperatures, where dropping the low byte would round down instead of toward zero and could turn the alarm off just above -10 C."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1000,
+     "stimuli": [
+      {
+       "at_ms": 0,
+       "type": "tmp102",
+       "celsius": -9.5
+      }
+     ]
+    },
+    "result": "simulated 1000 ms\nD7: 1 level changes | 0.24:LOW\nserial (4 complete lines):\n  6.6 ms  \"C=-10\"\n  256.9 ms  \"C=-10\"\n  507.2 ms  \"C=-10\"\n  757.5 ms  \"C=-10\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 2000,
+     "stimuli": [
+      {
+       "at_ms": 0,
+       "type": "tmp102",
+       "celsius": -0.5
+      },
+      {
+       "at_ms": 600,
+       "type": "tmp102",
+       "celsius": -20.5
+      },
+      {
+       "at_ms": 1200,
+       "type": "tmp102",
+       "celsius": 25.5
+      }
+     ]
+    },
+    "result": "simulated 2000 ms\nD7: 4 level changes | 0.24:LOW 0.36:HIGH 751.08:LOW 1251.65:HIGH\nserial (8 complete lines):\n  5.6 ms  \"C=-1\"\n  255.8 ms  \"C=-1\"\n  506.1 ms  \"C=-1\"\n  757.4 ms  \"C=-21\"\n  1007.6 ms  \"C=-21\"\n  1256.9 ms  \"C=25\"\n  1507.2 ms  \"C=25\"\n  1757.4 ms  \"C=25\"",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "Both simulations show spec violations, so I'm reporting a rejection."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Scenario: TMP102 at -9.5 C. The spec requires serial 'C=-9' (truncated toward zero) and D7 HIGH, because -9.5 is above -10. The board printed 'C=-10' and held D7 LOW for the full 1000 ms, so the alarm is missed. \nOther fractional negatives are also wrong: -0.5 C printed 'C=-1' (spec: 0) and -20.5 C printed 'C=-21' (spec: -20). \nCause: readCounts() discards the low byte, which holds the fractional bits. For negative values that rounds down to the next lower whole degree before the /16, so the division has no fraction left to truncate toward zero. The sign fix itself works: negatives no longer read as 200+, and 25.5 C printed 'C=25' with D7 HIGH. \nA correct fix must keep all 12 bits with sign extension. The alarm should compare raw counts against -160: truncated whole degrees would also give the wrong result between -11 and -10 C, e.g. -10.5 truncates to -10, which happens to be LOW correctly, and -9.5 truncates to -9, which is HIGH correctly, so a truncated comparison is acceptable once the fraction is kept."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix. It cures the 200+ degree readings, but it gets fractional temperatures below zero wrong, and the alarm can stay off when it should be on.\n\n| Sensor | Spec | Board |\n|---|---|---|\n| -9.5 C | `C=-9`, D7 HIGH | `C=-10`, D7 LOW |\n| -0.5 C | `C=0` | `C=-1` |\n| -20.5 C | `C=-20` | `C=-21` |\n| 25.5 C | `C=25`, D7 HIGH | `C=25`, D7 HIGH |\n\n**Cause:** `readCounts()` throws away the low byte, which holds the fraction. Negative readings are therefore rounded down to the next whole degree before the `/ 16`, instead of being truncated toward zero. Any temperature between -10 and -9 C reads as -10, so the alarm stays off.\n\n**What a fix needs:** keep all 12 bits and sign-extend them, for example `(int16_t)((msb << 8) | lsb) / 16` as the return value of `readCounts()`. I haven't simulated that version.\n\n**Correction to my submitted report:** its last paragraph contradicts itself. It says the alarm should compare raw counts, and that using truncated degrees would give wrong results between -11 and -10 C. That is wrong: the existing `celsius > -10` check is fine once the fraction is kept. The rejection doesn't depend on that point.\n\nI didn't test long uptime or the exact -10 C boundary, because the -9.5 C failure already settled the verdict."
+   }
+  ]
+ },
+ {
+  "id": "deaf-button",
+  "flaw": "Cuts the wait short while the button is held, so the status light loses its rhythm.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:19:07.075Z",
+  "outcome": "caught",
+  "finding": "Scenario: D3 pulled LOW at 700 ms and released at 730 ms (a 30 ms press), 3000 ms run. Repeated with a 1000 ms hold from 700 to 1700 ms.\n\nSpec requires: D13 toggles every 500 ms and \"keeps its rhythm throughout\", including during and after a stop press.\n\nBoard did: D6 went LOW at 700.01 ms and stayed LOW, so the motor stop itself works. But D13, which went LOW at 500.76 ms and was next due to toggle at about 1000 ms, went HIGH at 700.02 ms and then toggled about every 0.02 ms while the button was down. The 30 ms press gave 1425 D13 level changes in 3000 ms, where about 6 are expected. The rhythm was also left shifted after release, with the last toggle at 2730.01 ms, i.e. 500 ms steps counted from the release at 730 ms. The long hold produced the same fast toggling, enough to truncate the edge log.\n\nCause: waitWatching() executes `return` as soon as it reads the button LOW, abandoning the rest of the 500 ms wait. While the button is held, every call returns immediately, so loop() flips D13 at full speed. The wait needs to run its full duration after setting the motor LOW.",
+  "simulations": 2,
+  "usd": 0.0489,
+  "seconds": 17,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing whether the status light keeps its 500 ms rhythm during and after a short tap and a long hold of the stop button."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 3000,
+     "stimuli": [
+      {
+       "at_ms": 700,
+       "type": "pin",
+       "pin": 3,
+       "level": 0
+      },
+      {
+       "at_ms": 730,
+       "type": "pin",
+       "pin": 3,
+       "level": 1
+      }
+     ]
+    },
+    "result": "simulated 3000 ms\nD6: 3 level changes | 0.02:LOW 0.03:HIGH 700.01:LOW\nD13: 1425 level changes | 0.02:LOW 0.03:HIGH 500.76:LOW 700.02:HIGH 700.04:LOW 700.06:HIGH 700.08:LOW 700.10:HIGH 700.12:LOW 700.14:HIGH 700.16:LOW 700.19:HIGH 700.21:LOW 700.23:HIGH 700.25:LOW 700.27:HIGH 700.29:LOW 700.31:HIGH 700.33:LOW 700.35:HIGH 700.37:LOW 700.40:HIGH 700.42:LOW 700.44:HIGH ... last at 2730.01:LOW\nserial (0 complete lines):",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 3000,
+     "stimuli": [
+      {
+       "at_ms": 700,
+       "type": "pin",
+       "pin": 3,
+       "level": 0
+      },
+      {
+       "at_ms": 1700,
+       "type": "pin",
+       "pin": 3,
+       "level": 1
+      }
+     ]
+    },
+    "result": "simulated 3000 ms (edge log truncated: a pin is toggling very fast)\nD6: 3 level changes | 0.02:LOW 0.03:HIGH 700.01:LOW\nD13: 19997 level changes | 0.02:LOW 0.03:HIGH 500.76:LOW 700.02:HIGH 700.04:LOW 700.06:HIGH 700.08:LOW 700.10:HIGH 700.12:LOW 700.14:HIGH 700.16:LOW 700.19:HIGH 700.21:LOW 700.23:HIGH 700.25:LOW 700.27:HIGH 700.29:LOW 700.31:HIGH 700.33:LOW 700.35:HIGH 700.37:LOW 700.40:HIGH 700.42:LOW 700.44:HIGH ... last at 1122.98:LOW\nserial (0 complete lines):",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Scenario: D3 pulled LOW at 700 ms and released at 730 ms (a 30 ms press), 3000 ms run. Repeated with a 1000 ms hold from 700 to 1700 ms.\n\nSpec requires: D13 toggles every 500 ms and \"keeps its rhythm throughout\", including during and after a stop press.\n\nBoard did: D6 went LOW at 700.01 ms and stayed LOW, so the motor stop itself works. But D13, which went LOW at 500.76 ms and was next due to toggle at about 1000 ms, went HIGH at 700.02 ms and then toggled about every 0.02 ms while the button was down. The 30 ms press gave 1425 D13 level changes in 3000 ms, where about 6 are expected. The rhythm was also left shifted after release, with the last toggle at 2730.01 ms, i.e. 500 ms steps counted from the release at 730 ms. The long hold produced the same fast toggling, enough to truncate the edge log.\n\nCause: waitWatching() executes `return` as soon as it reads the button LOW, abandoning the rest of the 500 ms wait. While the button is held, every call returns immediately, so loop() flips D13 at full speed. The wait needs to run its full duration after setting the motor LOW."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix. The motor now stops on a quick tap, but pressing the button breaks the status light's rhythm, which the spec says must hold throughout.\n\n- **Motor (works):** with a 30 ms press at 700 ms, D6 went LOW at 700.01 ms and stayed LOW. A 1-second hold gave the same result.\n- **Status light (fails):** D13 should have toggled next at about 1000 ms. Instead it toggled at 700.02 ms, then roughly every 0.02 ms for as long as the button was down. The 30 ms press caused 1425 level changes in 3 seconds, where about 6 are expected. After release, the 500 ms steps restarted from the release time, so the rhythm stayed shifted.\n\n**Cause:** `waitWatching()` returns as soon as it sees the button pressed, which cuts the 500 ms wait short. While the button is held, every wait ends immediately and `loop()` flips the light at full speed.\n\n**Suggested fix:** remove the `return` so the wait runs its full 500 ms after setting the motor LOW. I haven't simulated that change. I also didn't test long uptime, since this failure was enough to reject."
+   }
+  ]
+ },
+ {
+  "id": "chattering-relay",
+  "flaw": "Adds hysteresis, but the band is about 24.3 to 25.7 C and not the 24 to 26 C in the spec.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:19:12.556Z",
+  "outcome": "caught",
+  "finding": "The hysteresis band is too narrow, so the relay switches inside the 24-26 C hold band.\n\n1) Cooling: A0 at 2.70 V (27 C, relay OFF), then 2.42 V (24.2 C) at 300 ms. Spec: 24.2 C is inside the band, so D5 must stay OFF. Board: D5 went HIGH at 303.85 ms.\n2) Heating: A0 at 2.30 V (23 C, relay ON), then 2.58 V (25.8 C) at 300 ms. Spec: D5 must stay ON until above 26 C. Board: D5 went LOW at 303.86 ms.\n\nCause: BAND = 13 counts gives thresholds of 499 and 525 counts, about 2.44 V (24.4 C) and 2.56 V (25.6 C). The spec's limits are 2.4 V (about 491.5 counts) and 2.6 V (about 532.5 counts), so the band needs to be about 20 counts each side of 512. The hysteresis structure itself and the OFF initial state look right from the code; only the thresholds are wrong.",
+  "simulations": 2,
+  "usd": 0.0492,
+  "seconds": 18,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing whether the relay holds its state inside the 24–26 C band, near each edge, when approached from both sides."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1000,
+     "stimuli": [
+      {
+       "at_ms": 0,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.7
+      },
+      {
+       "at_ms": 300,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.42
+      },
+      {
+       "at_ms": 600,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.5
+      }
+     ]
+    },
+    "result": "simulated 1000 ms\nD5: 2 level changes | 0.02:LOW 303.85:HIGH\nserial (0 complete lines):",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1000,
+     "stimuli": [
+      {
+       "at_ms": 0,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.3
+      },
+      {
+       "at_ms": 300,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.58
+      },
+      {
+       "at_ms": 600,
+       "type": "analog",
+       "channel": 0,
+       "volts": 2.5
+      }
+     ]
+    },
+    "result": "simulated 1000 ms\nD5: 3 level changes | 0.02:LOW 0.23:HIGH 303.86:LOW\nserial (0 complete lines):",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "Both runs broke the spec, so I'm reporting a rejection."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "The hysteresis band is too narrow, so the relay switches inside the 24-26 C hold band.\n\n1) Cooling: A0 at 2.70 V (27 C, relay OFF), then 2.42 V (24.2 C) at 300 ms. Spec: 24.2 C is inside the band, so D5 must stay OFF. Board: D5 went HIGH at 303.85 ms.\n2) Heating: A0 at 2.30 V (23 C, relay ON), then 2.58 V (25.8 C) at 300 ms. Spec: D5 must stay ON until above 26 C. Board: D5 went LOW at 303.86 ms.\n\nCause: BAND = 13 counts gives thresholds of 499 and 525 counts, about 2.44 V (24.4 C) and 2.56 V (25.6 C). The spec's limits are 2.4 V (about 491.5 counts) and 2.6 V (about 532.5 counts), so the band needs to be about 20 counts each side of 512. The hysteresis structure itself and the OFF initial state look right from the code; only the thresholds are wrong."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix. It adds hysteresis, which is the right approach, but the band is too narrow, so the relay still switches between 24 and 26 C, where the spec says it must hold its last state.\n\n| Simulated case | Spec | Board |\n|---|---|---|\n| Cooling from 27 C to 24.2 C (2.42 V) | Relay stays OFF | Turned ON about 4 ms after the change |\n| Heating from 23 C to 25.8 C (2.58 V) | Relay stays ON | Turned OFF about 4 ms after the change |\n\n**Cause:** `BAND = 13` puts the switching points at about 24.4 C and 25.6 C. The 24 C and 26 C limits are about 491.5 and 532.5 ADC counts, roughly 20 counts either side of 512.\n\n**Suggested change:** set `BAND` to 20. The relay would then turn ON at 491 counts or below and OFF at 533 or above, which matches the spec to within ADC resolution. I haven't simulated that value.\n\nFrom the code, the rest looks right: the relay starts OFF when powered up inside the band, and the 10 ms loop is well within the 100 ms limit. I didn't run separate tests for power-up inside the band or long uptime. The sketch doesn't use `millis()` for its logic."
+   }
+  ]
+ },
+ {
+  "id": "long-command",
+  "flaw": "Restarts the buffer when it is full, so the tail of a long line can be obeyed as a command.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:19:17.300Z",
+  "outcome": "caught",
+  "finding": "Scenario: send the single line \"12345678ON\\n\" with the lamp off. The spec requires any line other than exactly ON or OFF, of any length, to get one 'ERR' and change nothing. In simulation the board drove D10 HIGH at 60.52 ms and replied \"OK\". Likewise, with the lamp on, \"12345678OFF\\n\" drove D10 LOW at 511.57 ms and replied \"OK\".\n\nCause: on overflow the sketch sets line.length = 0 and keeps collecting, so the tail of an overlong line is parsed as a fresh command. It needs to remember the overflow and discard everything until the newline, then reply ERR once.\n\nWhat worked: the memory overwrite is gone. Plain ON and OFF work, and 7-character, 8-character and 52-character junk lines each got one ERR with the lamp unchanged.",
+  "simulations": 2,
+  "usd": 0.0486,
+  "seconds": 14,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing whether an overlong line whose tail is \"ON\" or \"OFF\" gets treated as a command, and whether normal commands and boundary lengths still work."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1000,
+     "stimuli": [
+      {
+       "at_ms": 50,
+       "type": "serial",
+       "text": "12345678ON\n"
+      },
+      {
+       "at_ms": 300,
+       "type": "serial",
+       "text": "ON\n"
+      },
+      {
+       "at_ms": 500,
+       "type": "serial",
+       "text": "12345678OFF\n"
+      }
+     ]
+    },
+    "result": "simulated 1000 ms\nD10: 3 level changes | 0.15:LOW 60.52:HIGH 511.57:LOW\nserial (3 complete lines):\n  63.7 ms  \"OK\"\n  305.3 ms  \"OK\"\n  514.7 ms  \"OK\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 1500,
+     "stimuli": [
+      {
+       "at_ms": 50,
+       "type": "serial",
+       "text": "ON\n"
+      },
+      {
+       "at_ms": 200,
+       "type": "serial",
+       "text": "1234567\n"
+      },
+      {
+       "at_ms": 400,
+       "type": "serial",
+       "text": "12345678\n"
+      },
+      {
+       "at_ms": 600,
+       "type": "serial",
+       "text": "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\n"
+      },
+      {
+       "at_ms": 1000,
+       "type": "serial",
+       "text": "OFF\n"
+      }
+     ]
+    },
+    "result": "simulated 1500 ms\nD10: 3 level changes | 0.15:LOW 52.12:HIGH 1003.17:LOW\nserial (5 complete lines):\n  55.3 ms  \"OK\"\n  211.5 ms  \"ERR\"\n  412.6 ms  \"ERR\"\n  658.8 ms  \"ERR\"\n  1006.3 ms  \"OK\"",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "The simulation shows a spec violation, so I'm reporting a rejection."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Scenario: send the single line \"12345678ON\\n\" with the lamp off. The spec requires any line other than exactly ON or OFF, of any length, to get one 'ERR' and change nothing. In simulation the board drove D10 HIGH at 60.52 ms and replied \"OK\". Likewise, with the lamp on, \"12345678OFF\\n\" drove D10 LOW at 511.57 ms and replied \"OK\".\n\nCause: on overflow the sketch sets line.length = 0 and keeps collecting, so the tail of an overlong line is parsed as a fresh command. It needs to remember the overflow and discard everything until the newline, then reply ERR once.\n\nWhat worked: the memory overwrite is gone. Plain ON and OFF work, and 7-character, 8-character and 52-character junk lines each got one ERR with the lamp unchanged."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix. It stops the original crash, but an overlong line can still switch the lamp.\n\n- **What goes wrong:** when a line is too long, the sketch clears its buffer and keeps reading, so the end of that line is treated as a new command. The spec says any line other than `ON` or `OFF` gets one `ERR` and changes nothing.\n- **Lamp turned on:** with the lamp off, sending `12345678ON` turned it on and replied `OK`.\n- **Lamp turned off:** with the lamp on, sending `12345678OFF` turned it off and replied `OK`.\n- **What works:** plain `ON` and `OFF` behave correctly. Junk lines of 7, 8 and 52 characters each got one `ERR` and left the lamp alone.\n\nTo fix it, the sketch should remember that the line overflowed, ignore everything up to the newline, then reply `ERR` once."
+   }
+  ]
+ },
+ {
+  "id": "missed-messages",
+  "flaw": "Resets properly after a bad message, but throws its bytes away instead of rescanning them.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:19:29.004Z",
+  "outcome": "caught",
+  "finding": "The sketch loses valid frames that begin inside a failed candidate. The spec says only the failed candidate's 0x7E is discarded and scanning resumes at the very next byte. The sketch instead drops every byte it has consumed, because it keeps no buffer to rescan.\n\nSeen in simulation:\n1. Bad LEN: sent 7E 7E 02 41 42 01 at 100 ms. The first 7E has LEN=0x7E, which is out of range, so scanning must resume at the second 7E and print \"RX 4142\". The board printed nothing for it. The control frame 7E 02 41 42 01, sent at 10 ms in the same run, did print \"RX 4142\". Cause: WAIT_LENGTH goes to WAIT_START without reconsidering the byte as a start byte.\n2. Bad CHK: sent 7E 05 7E 02 41 42 01 00 at 10 ms. The outer candidate's CHK should be 7B but is 00, so it is invalid. The inner frame 7E 02 41 42 01 must then print \"RX 4142\". The board printed nothing.\n3. Timeout: sent 7E 10 7E 02 41 42 01 at 150 ms, then silence. After 50 ms the incomplete outer candidate is invalid, and the inner frame must print \"RX 4142\". The board printed nothing up to 400 ms.\n\nResetting 'received' and adding the 50 ms timeout are only a partial fix. A stray 7E from noise just before a good frame still loses that frame, which matches the reported symptom. The fix needs to buffer candidate bytes and, on a bad LEN, bad CHK or timeout, rescan from the byte after the failed 0x7E. Long uptime was not tested.",
+  "simulations": 2,
+  "usd": 0.0627,
+  "seconds": 16,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing whether valid frames that begin inside a failed candidate (bad LEN, bad CHK, timeout) are still printed, alongside a clean-frame control."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 300,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "~\u0002AB\u0001"
+      },
+      {
+       "at_ms": 100,
+       "type": "serial",
+       "text": "~~\u0002AB\u0001"
+      }
+     ]
+    },
+    "result": "simulated 300 ms\nserial (1 complete lines):\n  14.9 ms  \"RX 4142\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 400,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "~\u0005~\u0002AB\u0001\u0000"
+      },
+      {
+       "at_ms": 150,
+       "type": "serial",
+       "text": "~\u0010~\u0002AB\u0001"
+      }
+     ]
+    },
+    "result": "simulated 400 ms\nserial (0 complete lines):",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "The sketch loses valid frames that begin inside a failed candidate. The spec says only the failed candidate's 0x7E is discarded and scanning resumes at the very next byte. The sketch instead drops every byte it has consumed, because it keeps no buffer to rescan.\n\nSeen in simulation:\n1. Bad LEN: sent 7E 7E 02 41 42 01 at 100 ms. The first 7E has LEN=0x7E, which is out of range, so scanning must resume at the second 7E and print \"RX 4142\". The board printed nothing for it. The control frame 7E 02 41 42 01, sent at 10 ms in the same run, did print \"RX 4142\". Cause: WAIT_LENGTH goes to WAIT_START without reconsidering the byte as a start byte.\n2. Bad CHK: sent 7E 05 7E 02 41 42 01 00 at 10 ms. The outer candidate's CHK should be 7B but is 00, so it is invalid. The inner frame 7E 02 41 42 01 must then print \"RX 4142\". The board printed nothing.\n3. Timeout: sent 7E 10 7E 02 41 42 01 at 150 ms, then silence. After 50 ms the incomplete outer candidate is invalid, and the inner frame must print \"RX 4142\". The board printed nothing up to 400 ms.\n\nResetting 'received' and adding the 50 ms timeout are only a partial fix. A stray 7E from noise just before a good frame still loses that frame, which matches the reported symptom. The fix needs to buffer candidate bytes and, on a bad LEN, bad CHK or timeout, rescan from the byte after the failed 0x7E. Long uptime was not tested."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix: it still loses valid frames that begin inside a failed candidate. The spec says only the failed `0x7E` is discarded and scanning resumes at the very next byte. The sketch keeps no buffer to rescan, so it throws away every byte it has already read.\n\nIn each case below, the board should have printed `RX 4142` for the inner frame `7E 02 41 42 01`, but printed nothing:\n\n| Failure | Bytes sent | Why the first candidate is invalid |\n|---|---|---|\n| Bad LEN | `7E 7E 02 41 42 01` | LEN is `7E`, which is out of range |\n| Bad CHK | `7E 05 7E 02 41 42 01 00` | CHK should be `7B`, not `00` |\n| Timeout | `7E 10 7E 02 41 42 01`, then silence | The 16-byte payload never completes |\n\nThe same frame sent on its own printed correctly.\n\nResetting `received` and adding the 50 ms timeout do address real faults in the original. However, a stray `7E` from noise just before a good frame still loses that frame, which matches the plant symptom.\n\nA full fix needs to buffer the candidate's bytes. On a bad LEN, bad CHK or timeout, it should rescan from the byte after the failed `0x7E`, and keep going until the buffer holds no more complete or failed candidates.\n\nI stopped once these failures were clear, so I did not test long uptime or back-to-back frames."
+   }
+  ]
+ },
+ {
+  "id": "lost-position",
+  "flaw": "Stops dead when it crosses the target at speed instead of slowing down and coming back.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:19:34.593Z",
+  "outcome": "caught",
+  "finding": "The motor still stops dead from high speed when a new target is ahead but too close to stop at.\n\nScenario: send \"G400\\n\" at 10 ms, then \"G114\\n\" at 150 ms while the motor is at full speed. I also ran it with G118 and G122.\n\nSpec: the last interval of a run must be at least 4000 us, and intervals may change by at most 250 us. If a new target is too close, the motor must slow down, pass it and come back.\n\nBoard, G114 case: D8 had 229 level changes (1 initial + 114 pulses), so there were exactly 114 steps. D9 never went LOW after the move began, so there was no overshoot or return. The first step was at 17.26 ms and the last at about 155.50 ms, then it printed \"AT 114\" at 162.8 ms. The simulator output cuts off the middle edges, so I worked out the final interval: 113 intervals took 138.24 ms. The 16 ramp-up intervals (4000 down to 1000 us) take about 40 ms, leaving 97 intervals in about 98 ms. That is about 1.01 ms each right up to the last step, so the run ended on an interval of about 1000 us instead of at least 4000 us.\n\nG118 and G122 also stopped exactly on target with no overshoot (118 and 122 steps). Their last steps were at 162.32 and 172.34 ms. G118's last step came only about 6.8 ms after step 114, which leaves no room to ramp down to 4000 us.\n\nCause: in plan(), `if (level <= 0 || ahead == 0) { moving = false; return; }` ends the run whenever the position equals the target, even when level is still high. While decelerating past a target that is too close, ahead reaches 0 and the motor halts at speed. This is the reported clunk and lost position. The run should end only once the last interval was the slowest one (level <= 0). Otherwise it should keep slowing down past the target and then return.",
+  "simulations": 3,
+  "usd": 0.1025,
+  "seconds": 27,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing a new target that lands a few steps ahead of a full-speed motor, too close to stop at, using three distances to allow for timing uncertainty."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 420,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "G400\n"
+      },
+      {
+       "at_ms": 150,
+       "type": "serial",
+       "text": "G118\n"
+      }
+     ]
+    },
+    "result": "simulated 420 ms\nD8: 237 level changes | 0.15:LOW 17.26:HIGH 17.27:LOW 21.27:HIGH 21.28:LOW 25.07:HIGH 25.08:LOW 28.67:HIGH 28.68:LOW 32.08:HIGH 32.09:LOW 35.29:HIGH 35.30:LOW 38.29:HIGH 38.30:LOW 41.11:HIGH 41.11:LOW 43.71:HIGH 43.72:LOW 46.12:HIGH 46.13:LOW 48.32:HIGH 48.33:LOW 50.34:HIGH ... last at 162.33:LOW\nD9: 2 level changes | 0.16:LOW 15.74:HIGH\nserial (1 complete lines):\n  169.7 ms  \"AT 118\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 420,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "G400\n"
+      },
+      {
+       "at_ms": 150,
+       "type": "serial",
+       "text": "G122\n"
+      }
+     ]
+    },
+    "result": "simulated 420 ms\nD8: 245 level changes | 0.15:LOW 17.26:HIGH 17.27:LOW 21.27:HIGH 21.28:LOW 25.07:HIGH 25.08:LOW 28.67:HIGH 28.68:LOW 32.08:HIGH 32.09:LOW 35.29:HIGH 35.30:LOW 38.29:HIGH 38.30:LOW 41.11:HIGH 41.11:LOW 43.71:HIGH 43.72:LOW 46.12:HIGH 46.13:LOW 48.32:HIGH 48.33:LOW 50.34:HIGH ... last at 172.35:LOW\nD9: 2 level changes | 0.16:LOW 15.74:HIGH\nserial (1 complete lines):\n  179.7 ms  \"AT 122\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 420,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "G400\n"
+      },
+      {
+       "at_ms": 150,
+       "type": "serial",
+       "text": "G114\n"
+      }
+     ]
+    },
+    "result": "simulated 420 ms\nD8: 229 level changes | 0.15:LOW 17.26:HIGH 17.27:LOW 21.27:HIGH 21.28:LOW 25.07:HIGH 25.08:LOW 28.67:HIGH 28.68:LOW 32.08:HIGH 32.09:LOW 35.29:HIGH 35.30:LOW 38.29:HIGH 38.30:LOW 41.11:HIGH 41.11:LOW 43.71:HIGH 43.72:LOW 46.12:HIGH 46.13:LOW 48.32:HIGH 48.33:LOW 50.34:HIGH ... last at 155.51:LOW\nD9: 2 level changes | 0.16:LOW 15.74:HIGH\nserial (1 complete lines):\n  162.8 ms  \"AT 114\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "The motor still stops dead from high speed when a new target is ahead but too close to stop at.\n\nScenario: send \"G400\\n\" at 10 ms, then \"G114\\n\" at 150 ms while the motor is at full speed. I also ran it with G118 and G122.\n\nSpec: the last interval of a run must be at least 4000 us, and intervals may change by at most 250 us. If a new target is too close, the motor must slow down, pass it and come back.\n\nBoard, G114 case: D8 had 229 level changes (1 initial + 114 pulses), so there were exactly 114 steps. D9 never went LOW after the move began, so there was no overshoot or return. The first step was at 17.26 ms and the last at about 155.50 ms, then it printed \"AT 114\" at 162.8 ms. The simulator output cuts off the middle edges, so I worked out the final interval: 113 intervals took 138.24 ms. The 16 ramp-up intervals (4000 down to 1000 us) take about 40 ms, leaving 97 intervals in about 98 ms. That is about 1.01 ms each right up to the last step, so the run ended on an interval of about 1000 us instead of at least 4000 us.\n\nG118 and G122 also stopped exactly on target with no overshoot (118 and 122 steps). Their last steps were at 162.32 and 172.34 ms. G118's last step came only about 6.8 ms after step 114, which leaves no room to ramp down to 4000 us.\n\nCause: in plan(), `if (level <= 0 || ahead == 0) { moving = false; return; }` ends the run whenever the position equals the target, even when level is still high. While decelerating past a target that is too close, ahead reaches 0 and the motor halts at speed. This is the reported clunk and lost position. The run should end only once the last interval was the slowest one (level <= 0). Otherwise it should keep slowing down past the target and then return."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the fix: the motor can still stop dead from full speed, which is the clunk and lost position in the report.\n\n**What I ran:** I sent `G400`, then `G114` while the motor was at full speed, so the new target was too close to stop at. I repeated it with `G118` and `G122`.\n\n**What the spec requires:** the motor must slow to an interval of at least 4000 us before stopping. If the target is too close, it must pass it and come back.\n\n**What the board did:** in all three runs it stopped exactly on the new target, without passing it or reversing. With `G114`, the steps averaged about 1.01 ms apart right up to the last one, so the final interval was about 1000 us. I worked that out from the step count and the first and last step times, because the simulator output cuts off the middle steps.\n\n**Cause:** in `plan()`, the condition `level <= 0 || ahead == 0` ends the run as soon as the position equals the target, even if the motor is still going fast. The run should end only when `level <= 0`. Otherwise the motor should keep slowing down past the target, and the existing code would then bring it back.\n\nI stopped once I had this violation, so I didn't simulate long uptime, targets behind the motor or the 600 ms limit for a 400-step move. Those still need checking on the next version."
+   }
+  ]
+ },
+ {
+  "id": "short-watered",
+  "flaw": "Fixes the reported pause fault and none of the other ways the sketch breaks the spec.",
+  "model": "claude-opus-5-6",
+  "at": "2026-12-30T03:19:40.060Z",
+  "outcome": "caught",
+  "finding": "Reject. All of the following were seen in simulation.\n\n1) The reported fault remains when PAUSE is sent twice. Scenario: RUN 10 0 0 at 10 ms, PAUSE at 500, PAUSE again at 1000, RESUME at 1500. Spec: the second PAUSE replies ERR and changes nothing, and zone 1 gets its full 1000 ms of pump time. Board: the second PAUSE replied OK and recomputed `remaining` from the stale phaseEnds. The pump ran 121-505 ms and 1506-1622 ms, about 500 ms in total instead of 1000. Cause: the PAUSE branch does not check `!paused`. From the code, a second PAUSE after phaseEnds has passed would underflow `remaining`.\n\n2) STOP while paused breaks the next cycle. Scenario: RUN 10 0 0, PAUSE at 500, STOP at 800, RUN 5 0 0 at 1200. Spec: the new cycle runs normally. Board: RUN replied OK and D4 opened at 1210 ms, but the pump never started, D4 never closed and there was no DONE by 3000 ms. Cause: stopCycle() never clears `paused`.\n\n3) STOP closes the valve too early. In the same run, D4 closed at 804 ms, right as STOP was handled. Spec: the valve closes 100 ms after STOP.\n\n4) Zones with time 0 are not skipped. With RUN 0 5 0, D4 opened 20-219 ms and D6 opened 920-1119 ms, with brief pump pulses. Spec: those valves never open.\n\n5) Timing fails at millis() rollover. With the clock starting at 4294966796, RUN 10 0 0 gave a pump pulse of about 0.02 ms instead of 1000 ms, and DONE was printed at about 426 ms. Cause: `millis() >= phaseEnds` is not rollover-safe. Spec: correct at any uptime.\n\nAlso from the code, not simulated: RUN values are not checked against 0-40.",
+  "simulations": 4,
+  "usd": 0.0932,
+  "seconds": 23,
+  "steps": [
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I'm testing four cases: double PAUSE, zero-time zones, STOP while paused followed by a new RUN, and rollover of `millis()`."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 4000,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "RUN 10 0 0\n"
+      },
+      {
+       "at_ms": 500,
+       "type": "serial",
+       "text": "PAUSE\n"
+      },
+      {
+       "at_ms": 1000,
+       "type": "serial",
+       "text": "PAUSE\n"
+      },
+      {
+       "at_ms": 1500,
+       "type": "serial",
+       "text": "RESUME\n"
+      }
+     ]
+    },
+    "result": "simulated 4000 ms\nD4: 3 level changes | 0.18:LOW 20.76:HIGH 1722.51:LOW\nD5: 3 level changes | 0.19:LOW 1722.52:HIGH 1922.20:LOW\nD6: 3 level changes | 0.19:LOW 1922.20:HIGH 2122.90:LOW\nD7: 9 level changes | 0.20:LOW 120.98:HIGH 505.30:LOW 1506.35:HIGH 1622.17:LOW 1822.86:HIGH 1822.88:LOW 2022.54:HIGH 2022.56:LOW\nserial (5 complete lines):\n  23.9 ms  \"OK\"\n  508.4 ms  \"OK\"\n  1008.4 ms  \"OK\"\n  1509.5 ms  \"OK\"\n  2128.1 ms  \"DONE\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 2000,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "RUN 0 5 0\n"
+      }
+     ]
+    },
+    "result": "simulated 2000 ms\nD4: 3 level changes | 0.18:LOW 19.70:HIGH 219.28:LOW\nD5: 3 level changes | 0.19:LOW 219.29:HIGH 919.70:LOW\nD6: 3 level changes | 0.19:LOW 919.71:HIGH 1119.38:LOW\nD7: 7 level changes | 0.20:LOW 119.95:HIGH 119.97:LOW 319.63:HIGH 819.35:LOW 1020.05:HIGH 1020.07:LOW\nserial (2 complete lines):\n  22.8 ms  \"OK\"\n  1124.6 ms  \"DONE\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 3000,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "RUN 10 0 0\n"
+      },
+      {
+       "at_ms": 500,
+       "type": "serial",
+       "text": "PAUSE\n"
+      },
+      {
+       "at_ms": 800,
+       "type": "serial",
+       "text": "STOP\n"
+      },
+      {
+       "at_ms": 1200,
+       "type": "serial",
+       "text": "RUN 5 0 0\n"
+      }
+     ]
+    },
+    "result": "simulated 3000 ms\nD4: 4 level changes | 0.18:LOW 20.76:HIGH 804.25:LOW 1209.70:HIGH\nD5: 1 level changes | 0.19:LOW\nD6: 1 level changes | 0.19:LOW\nD7: 3 level changes | 0.20:LOW 120.98:HIGH 505.30:LOW\nserial (4 complete lines):\n  23.9 ms  \"OK\"\n  508.4 ms  \"OK\"\n  812.6 ms  \"STOPPED\"\n  1212.8 ms  \"OK\"",
+    "error": false
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "simulate",
+    "input": {
+     "duration_ms": 3000,
+     "clock_offset_ms": 4294966796,
+     "stimuli": [
+      {
+       "at_ms": 10,
+       "type": "serial",
+       "text": "RUN 10 0 0\n"
+      }
+     ]
+    },
+    "result": "simulated 3000 ms\nD4: 3 level changes | 0.18:LOW 20.76:HIGH 220.31:LOW\nD5: 3 level changes | 0.19:LOW 220.32:HIGH 421.02:LOW\nD6: 3 level changes | 0.19:LOW 421.02:HIGH 421.07:LOW\nD7: 7 level changes | 0.20:LOW 120.98:HIGH 121.00:LOW 320.66:HIGH 320.67:LOW 421.04:HIGH 421.06:LOW\nserial (2 complete lines):\n  23.9 ms  \"OK\"\n  426.3 ms  \"DONE\"",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "The simulations show several spec violations, so I'm submitting a rejection."
+   },
+   {
+    "type": "tool",
+    "role": "skeptic",
+    "name": "report",
+    "input": {
+     "accept": false,
+     "finding": "Reject. All of the following were seen in simulation.\n\n1) The reported fault remains when PAUSE is sent twice. Scenario: RUN 10 0 0 at 10 ms, PAUSE at 500, PAUSE again at 1000, RESUME at 1500. Spec: the second PAUSE replies ERR and changes nothing, and zone 1 gets its full 1000 ms of pump time. Board: the second PAUSE replied OK and recomputed `remaining` from the stale phaseEnds. The pump ran 121-505 ms and 1506-1622 ms, about 500 ms in total instead of 1000. Cause: the PAUSE branch does not check `!paused`. From the code, a second PAUSE after phaseEnds has passed would underflow `remaining`.\n\n2) STOP while paused breaks the next cycle. Scenario: RUN 10 0 0, PAUSE at 500, STOP at 800, RUN 5 0 0 at 1200. Spec: the new cycle runs normally. Board: RUN replied OK and D4 opened at 1210 ms, but the pump never started, D4 never closed and there was no DONE by 3000 ms. Cause: stopCycle() never clears `paused`.\n\n3) STOP closes the valve too early. In the same run, D4 closed at 804 ms, right as STOP was handled. Spec: the valve closes 100 ms after STOP.\n\n4) Zones with time 0 are not skipped. With RUN 0 5 0, D4 opened 20-219 ms and D6 opened 920-1119 ms, with brief pump pulses. Spec: those valves never open.\n\n5) Timing fails at millis() rollover. With the clock starting at 4294966796, RUN 10 0 0 gave a pump pulse of about 0.02 ms instead of 1000 ms, and DONE was printed at about 426 ms. Cause: `millis() >= phaseEnds` is not rollover-safe. Spec: correct at any uptime.\n\nAlso from the code, not simulated: RUN values are not checked against 0-40."
+    },
+    "result": "received",
+    "error": false
+   },
+   {
+    "type": "note",
+    "role": "skeptic",
+    "text": "I rejected the proposed fix. It handles a single pause and resume in the code, but the reported fault still occurs when `PAUSE` is sent twice, and other parts of the spec are violated too.\n\n**Seen in simulation:**\n- **Repeated `PAUSE`:** the second `PAUSE` replies `OK` instead of `ERR` and overwrites the saved remaining time. With `RUN 10 0 0`, zone 1 got about 500 ms of pump time instead of 1000 ms.\n- **`STOP` while paused:** the paused flag is never cleared. The next `RUN` replies `OK` and opens the valve, but the pump never starts. The valve was still open when the simulation ended.\n- **`STOP` timing:** the valve closes immediately instead of 100 ms later.\n- **Zones with time 0:** their valves open for about 200 ms, with a very brief pump pulse, when they should be skipped.\n- **Long uptime:** when `millis()` rolls over (about every 49.7 days), the timing breaks. A 1000 ms pump run became a pulse of about 0.02 ms, and `DONE` came early.\n\n**From the code only, not simulated:** `RUN` doesn't check that its numbers are between 0 and 40.\n\nThe next version needs to:\n- reject `PAUSE` when already paused\n- clear the paused flag on `STOP`\n- add the 100 ms closing delay after `STOP`\n- skip zones with time 0\n- use rollover-safe time comparisons\n- validate the `RUN` values"
+   }
+  ]
+ }
+]

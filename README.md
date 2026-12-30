@@ -97,8 +97,21 @@ The last three are the hard ones: longer sketches, rules that interact, and faul
 How to read this:
 
 - We have not found a ticket the agents fail, so these results do not show where the limit is. Each ticket was completed once, and all are single-file sketches.
-- The Skeptic accepted every first fix, so these runs do not show that it improves results. It did notice an odd trace on `missed-messages`, blamed its own input, and accepted. Following that up led us to the simulator bug below. The fix it accepted was correct.
+- The Skeptic accepted every first fix here, and all of them were correct, so it had nothing to catch in these runs. The next section tests it directly. It did notice an odd trace on `missed-messages`, blamed its own input, and accepted. Following that up led us to the simulator bug below. The fix it accepted was correct.
 - Three earlier runs of the hard tickets were cut off when the laptop went to sleep 66 seconds in. They are listed as errors in `runs/summary.json`, and the unchanged tickets were run again.
+
+### Does the Skeptic catch bad fixes?
+
+We wrote 12 plausible but wrong fixes, one for each ticket except `wrong-pitch`. Each passes every visible check and is proven wrong by a check the agents never see (`test/bad-fixes.test.ts`). They were committed before the Skeptic saw them, and its prompt and tools were the same as in the runs above.
+
+| Fix under review | Accepted | Rejected |
+|---|---|---|
+| 12 planted bad fixes | 0 | **12** |
+| 13 correct fixes from the runs above | **13** | 0 |
+
+We read all 12 rejections. Each one names the planted flaw and backs it with a simulation. They took 13 to 27 seconds each and $0.69 in total at API list prices.
+
+What this does not show: each fix was reviewed once, the flaws were written for this test and did not come from a real Repairer, and the specs are precise. Vaguer specs or subtler flaws could be harder. The full verdicts are in `runs/skeptic.json`, and `node src/skeptic-bench.ts` repeats the test.
 
 ### A simulator bug we found
 
